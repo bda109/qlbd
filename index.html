@@ -19,9 +19,8 @@ layout(location=0) in vec3 in_pos; layout(location=1) in vec3 in_normal;
 layout(location=2) in vec3 in_offset; layout(location=3) in vec3 in_color; layout(location=4) in vec2 in_extra;
 out vec3 color; out vec2 uv;
 void main(){
-  float size = 1.0, light = 1.0;
+  float size = in_extra.x, light = 1.0;
   if(stars){
-    size = in_extra.x;
     light = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(time * 2.0 + in_extra.y), 2.0);
   } else {
     vec3 n = rot * in_normal;
@@ -54,7 +53,7 @@ function heartData(){
     const x=i/S,y=j/S,z=k/S, a=x*x+2.25*y*y+z*z-1;
     if(a*a*a-x*x*z*z*z-0.1125*y*y*z*z*z<=0) solid.add(key(i,j,k));
   }
-  const out=[], lo=[165,8,48], hi=[255,120,165];
+  const out=[], lo=[185,6,60], hi=[255,110,175];
   for(let i=-N;i<=N;i++)for(let j=-N;j<=N;j++)for(let k=-N;k<=N;k++){
     if(!solid.has(key(i,j,k))) continue;
     if(solid.has(key(i+1,j,k))&&solid.has(key(i-1,j,k))&&solid.has(key(i,j+1,k))&&solid.has(key(i,j-1,k))&&solid.has(key(i,j,k+1))&&solid.has(key(i,j,k-1))) continue;
@@ -78,8 +77,41 @@ async function nameData(){
   const cx=(x0+x1)/2, cy=(y0+y1)/2, out=[], h=y1-y0||1;
   for(const [x,y] of px){
     const t=1-(y-y0)/h, d=jit(8);
-    const c=[mix(255,255,t)+d, mix(170,235,t)+d, mix(190,225,t)+d]; // وردي فاتح إلى أبيض مائل للذهبي
+    const c=[255+d, mix(170,235,t)+d, mix(190,225,t)+d];
     for(let z=0;z<4;z++) out.push(x-cx,-(y-cy),z-2, c[0]/255,c[1]/255,c[2]/255, 1,0);
+  }
+  return new Float32Array(out);
+}
+
+// ---------- جهاز الشيشة الإلكترونية (مكعبات)
+function deviceData(){
+  const out=[], push=(x,y,z,c,j=6)=>{const d=jit(j);out.push(x,y,z,(c[0]+d)/255,(c[1]+d)/255,(c[2]+d)/255,1,0)};
+  // قلب صغير مرسوم على الواجهة
+  const H=["..XX.XX..",".XXXXXXX.","XXXXXXXXX","XXXXXXXXX",".XXXXXXX.","..XXXXX..","...XXX...","....X...."];
+  const heartPix=new Set(); H.forEach((row,r)=>[...row].forEach((ch,c)=>{if(ch=="X")heartPix.add((c-4)+","+(29-r))}));
+  // الجسم: مقطع مستطيل بزوايا مدوّرة
+  for(let y=0;y<=46;y++)for(let x=-5;x<=5;x++)for(let z=-3;z<=3;z++){
+    if(Math.abs(x)==5&&Math.abs(z)==3) continue;
+    const shell=Math.abs(x)==5||Math.abs(z)==3||y==0||y==46;
+    if(!shell) continue;
+    let c=[40,32,78];                                   // بنفسجي غامق لامع
+    if(x<=-4) c=[96,78,170];                            // إضاءة جانبية
+    if(x>=4)  c=[24,18,52];
+    if(y<=2)  c=[200,170,90];                           // قاعدة ذهبية
+    if(y>=44) c=[200,170,90];                           // حلقة علوية ذهبية
+    if(y>=9&&y<=11&&!(y==0||y==46)) c=[0,225,255];      // شريط LED سماوي
+    if(y>=36&&y<=37) c=[255,70,200];                    // شريط LED وردي
+    if(z==3&&heartPix.has(x+","+y)) c=[255,90,170];     // القلب على الواجهة
+    push(x,y,z,c,c[0]>200?4:7);
+  }
+  // الفوهة (مبسم) مدرّجة
+  for(let y=47;y<=60;y++){
+    const w=y<52?2:(y<57?1.5:1.2), wz=y<52?1.5:1;
+    for(let x=-Math.ceil(w);x<=Math.ceil(w);x++)for(let z=-Math.ceil(wz);z<=Math.ceil(wz);z++){
+      if(Math.abs(x)>w||Math.abs(z)>wz) continue;
+      const tip=y>=58;
+      push(x,y,z,tip?[255,235,245]:(y<50?[210,180,95]:[60,50,110]),5);
+    }
   }
   return new Float32Array(out);
 }
@@ -110,7 +142,6 @@ async function start(){
   gl.linkProgram(prog); gl.useProgram(prog);
   const U=n=>gl.getUniformLocation(prog,n), uMvp=U("mvp"),uRot=U("rot"),uTime=U("time"),uStars=U("stars"),uGlow=U("glow");
 
-  // مكعب واحد: 6 أوجه
   const cubeArr=[];
   for(const ax of [0,1,2]) for(const sg of [-1,1]){
     const n=[0,0,0]; n[ax]=sg;
@@ -121,23 +152,28 @@ async function start(){
   }
   const cube=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,cube); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(cubeArr),gl.STATIC_DRAW);
 
-  function makeVao(data){
+  function makeVao(data,dynamic){
     const vao=gl.createVertexArray(); gl.bindVertexArray(vao);
     const at=(loc,size,stride,off,div)=>{gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,stride,off);gl.vertexAttribDivisor(loc,div)};
     gl.bindBuffer(gl.ARRAY_BUFFER,cube); at(0,3,24,0,0); at(1,3,24,12,0);
-    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+    const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf); gl.bufferData(gl.ARRAY_BUFFER,data,dynamic?gl.DYNAMIC_DRAW:gl.STATIC_DRAW);
     at(2,3,32,0,1); at(3,3,32,12,1); at(4,2,32,24,1);
-    return [vao,data.length/8];
+    return [vao,data.length/8,buf];
   }
-  const heart=makeVao(heartData()), stars=makeVao(starData());
+  const heart=makeVao(heartData()), stars=makeVao(starData()), device=makeVao(deviceData());
   const name=makeVao(await nameData());
 
-  // مصفوفات (صفوف)
+  // البخار: مكعبات تكبر وتتلاشى وهي تصعد
+  const NP=70, puffData=new Float32Array(NP*8), vapor=makeVao(puffData,true);
+  const seeds=Array.from({length:NP},()=>[R(),R(),R()]);
+
   const mm=(a,b)=>a.map(r=>b[0].map((_,j)=>r.reduce((s,v,k)=>s+v*b[k][j],0)));
   const col=m=>new Float32Array(m[0].flatMap((_,j)=>m.map(r=>r[j])));
   const move=(x,y,z)=>[[1,0,0,x],[0,1,0,y],[0,0,1,z],[0,0,0,1]];
   const scale=s=>[[s,0,0,0],[0,s,0,0],[0,0,s,0],[0,0,0,1]];
   const persp=(fov,asp,n,f)=>{const t=1/Math.tan(fov*Math.PI/360);return[[t/asp,0,0,0],[0,t,0,0],[0,0,(f+n)/(n-f),2*f*n/(n-f)],[0,0,-1,0]]};
+  const h4=r=>[[...r[0],0],[...r[1],0],[...r[2],0],[0,0,0,1]];
+  const rotY=a=>[[Math.cos(a),0,Math.sin(a)],[0,1,0],[-Math.sin(a),0,Math.cos(a)]];
   const I3=[[1,0,0],[0,1,0],[0,0,1]];
   function draw(obj,mvp,rot,isStars,glow){
     gl.uniformMatrix4fv(uMvp,false,col(mvp)); gl.uniformMatrix3fv(uRot,false,col(rot));
@@ -166,20 +202,40 @@ async function start(){
     if(canvas.width!=w||canvas.height!=h){canvas.width=w;canvas.height=h}
     gl.viewport(0,0,w,h); gl.enable(gl.DEPTH_TEST); gl.clearColor(.004,.004,.016,1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniform1f(uTime,t);
-    const asp=w/h, proj=persp(32,asp,1,900), camZ=-dist*Math.max(1,0.62/asp);
+    const asp=w/h, proj=persp(32,asp,1,900), camZ=-dist*Math.max(1,0.95/asp);
+    const halfW=-camZ*Math.tan(16*Math.PI/180)*asp;
 
     draw(stars,mm(proj,move(Math.sin(t*0.07)*4,0,-180)),I3,true,1);
 
-    // نبضة القلب
+    // القلب
     const beat=1+0.05*Math.pow(Math.max(0,Math.sin(t*3.2)),6)+0.025*Math.sin(t*1.6);
     const cy=Math.cos(yaw),sy=Math.sin(yaw),cx=Math.cos(pitch),sx=Math.sin(pitch);
     const rot=mm([[1,0,0],[0,cx,-sx],[0,sx,cx]],[[cy,0,sy],[0,1,0],[-sy,0,cy]]);
-    const model=mm(scale(beat),[[...rot[0],0],[...rot[1],0],[...rot[2],0],[0,0,0,1]]);
-    draw(heart,mm(mm(proj,move(0,16,camZ)),model),rot,false,1);
+    draw(heart,mm(mm(proj,move(0,16,camZ)),mm(scale(beat),h4(rot))),rot,false,1);
 
-    // الاسم ثابت أمام الكاميرا مع طفو خفيف
-    const bob=Math.sin(t*1.4)*1.2;
-    draw(name,mm(mm(proj,move(0,-46+bob,camZ)),mm(scale(0.82),[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]])),I3,false,1.15);
+    // الاسم
+    draw(name,mm(proj,mm(move(0,-46+Math.sin(t*1.4)*1.2,camZ),scale(0.82))),I3,false,1.15);
+
+    // جهاز الشيشة الإلكترونية: يتمايل بخفة
+    const dsc=0.78, devX=Math.min(74,halfW*0.78), devY=-26;
+    const drot=mm([[1,0,0],[0,Math.cos(0.1),-Math.sin(0.1)],[0,Math.sin(0.1),Math.cos(0.1)]],rotY(0.5*Math.sin(t*0.8)-0.35));
+    draw(device,mm(proj,mm(move(devX,devY,camZ),mm(scale(dsc),h4(drot)))),drot,false,1.1);
+
+    // البخار يخرج من فوهة الجهاز
+    const tipX=devX, tipY=devY+61*dsc;
+    for(let i=0;i<NP;i++){
+      const [a,b,c]=seeds[i], age=((t*0.28+i/NP)%1), o=i*8;
+      const sway=Math.sin(t*1.3+a*9)*age*7;
+      puffData[o]=tipX+(a-0.5)*age*16+sway;
+      puffData[o+1]=tipY+age*(48+b*14);
+      puffData[o+2]=(c-0.5)*age*10;
+      const fade=Math.pow(1-age,1.4)*Math.min(1,age*8);
+      puffData[o+3]=(255*fade)/255; puffData[o+4]=(205*fade)/255; puffData[o+5]=(240*fade)/255;
+      puffData[o+6]=1.5+age*8.5; puffData[o+7]=0;
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER,vapor[2]); gl.bufferSubData(gl.ARRAY_BUFFER,0,puffData);
+    draw(vapor,mm(proj,move(0,0,camZ)),I3,false,1.2);
+
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
