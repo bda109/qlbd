@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دنو ❤</title>
+<link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@700&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;background:#010104;overflow:hidden}
+  canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<script id="vs" type="x-shader/x-vertex">#version 300 es
+uniform mat4 mvp; uniform mat3 rot; uniform float time; uniform bool stars; uniform float glow;
+layout(location=0) in vec3 in_pos; layout(location=1) in vec3 in_normal;
+layout(location=2) in vec3 in_offset; layout(location=3) in vec3 in_color; layout(location=4) in vec2 in_extra;
+out vec3 color; out vec2 uv;
+void main(){
+  float size = 1.0, light = 1.0;
+  if(stars){
+    size = in_extra.x;
+    light = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(time * 2.0 + in_extra.y), 2.0);
+  } else {
+    vec3 n = rot * in_normal;
+    light = 0.6 + 0.62 * max(dot(n, normalize(vec3(-0.4, 0.7, 0.6))), 0.0);
+    light *= glow;
+  }
+  color = in_color * light;
+  vec3 a = abs(in_normal);
+  uv = a.x > 0.5 ? in_pos.yz : (a.y > 0.5 ? in_pos.xz : in_pos.xy);
+  gl_Position = mvp * vec4(in_offset + (in_pos - 0.5) * size, 1.0);
+}</script>
+<script id="fs" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+in vec3 color; in vec2 uv; out vec4 frag;
+void main(){
+  float e = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+  frag = vec4(color * (e < 0.06 ? 0.85 : 1.0), 1.0);
+}</script>
+
+<script>
+"use strict";
+// ---------- أدوات
+function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R=rng(5), jit=a=>(R()*2-1)*a, mix=(a,b,t)=>a+(b-a)*t;
+
+// ---------- القلب (مكعبات)
+function heartData(){
+  const S=26, N=38, key=(i,j,k)=>i+","+j+","+k, solid=new Set();
+  for(let i=-N;i<=N;i++)for(let j=-N;j<=N;j++)for(let k=-N;k<=N;k++){
+    const x=i/S,y=j/S,z=k/S, a=x*x+2.25*y*y+z*z-1;
+    if(a*a*a-x*x*z*z*z-0.1125*y*y*z*z*z<=0) solid.add(key(i,j,k));
+  }
+  const out=[], lo=[165,8,48], hi=[255,120,165];
+  for(let i=-N;i<=N;i++)for(let j=-N;j<=N;j++)for(let k=-N;k<=N;k++){
+    if(!solid.has(key(i,j,k))) continue;
+    if(solid.has(key(i+1,j,k))&&solid.has(key(i-1,j,k))&&solid.has(key(i,j+1,k))&&solid.has(key(i,j-1,k))&&solid.has(key(i,j,k+1))&&solid.has(key(i,j,k-1))) continue;
+    const t=Math.max(0,Math.min(1,(k/S+0.9)/2.1)), d=jit(14), sp=R()<0.03?40:0;
+    out.push(i,k-3,j, (mix(lo[0],hi[0],t)+d+sp)/255,(mix(lo[1],hi[1],t)+d+sp)/255,(mix(lo[2],hi[2],t)+d+sp)/255, 1,0);
+  }
+  return new Float32Array(out);
+}
+
+// ---------- الاسم (مكعبات من نص عربي)
+async function nameData(){
+  try{await Promise.race([document.fonts.load('700 60px "Aref Ruqaa"'),new Promise(r=>setTimeout(r,1500))])}catch(e){}
+  const cv=document.createElement("canvas"); cv.width=260; cv.height=130;
+  const g=cv.getContext("2d",{willReadFrequently:true});
+  g.direction="rtl"; g.textAlign="center"; g.textBaseline="middle"; g.fillStyle="#fff";
+  g.font='700 56px "Aref Ruqaa","Noto Naskh Arabic","Tajawal",serif';
+  g.fillText("دنو",130,65);
+  const im=g.getImageData(0,0,260,130).data, px=[];
+  let x0=1e9,x1=-1,y0=1e9,y1=-1;
+  for(let y=0;y<130;y++)for(let x=0;x<260;x++) if(im[(y*260+x)*4+3]>110){px.push([x,y]);x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+  const cx=(x0+x1)/2, cy=(y0+y1)/2, out=[], h=y1-y0||1;
+  for(const [x,y] of px){
+    const t=1-(y-y0)/h, d=jit(8);
+    const c=[mix(255,255,t)+d, mix(170,235,t)+d, mix(190,225,t)+d]; // وردي فاتح إلى أبيض مائل للذهبي
+    for(let z=0;z<4;z++) out.push(x-cx,-(y-cy),z-2, c[0]/255,c[1]/255,c[2]/255, 1,0);
+  }
+  return new Float32Array(out);
+}
+
+// ---------- النجوم
+function starData(){
+  const r=rng(11), u=(a,b)=>a+(b-a)*r(), out=[], pal=[[1,1,1],[1,.92,.6],[1,.75,.82],[.72,.84,1]];
+  for(let i=0;i<520;i++){
+    const x=u(-140,140),y=u(-160,160),z=u(-120,-60),c=pal[Math.floor(r()*4)],ph=u(0,6.283),big=i%11==0,s=big?1.2:u(.45,1);
+    out.push(x,y,z,...c,s,ph);
+    if(big) for(const k of [1,2]) for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) out.push(x+dx*s*k,y+dy*s*k,z,...c,s*(k==1?1:.6),ph);
+  }
+  return new Float32Array(out);
+}
+
+// ---------- WebGL2
+const canvas=document.getElementById("c"), gl=canvas.getContext("webgl2");
+if(!gl){document.body.style.color="#fff";document.body.textContent="المتصفح لا يدعم WebGL2"}
+else start();
+
+async function start(){
+  const prog=gl.createProgram();
+  for(const [type,id] of [[gl.VERTEX_SHADER,"vs"],[gl.FRAGMENT_SHADER,"fs"]]){
+    const s=gl.createShader(type); gl.shaderSource(s,document.getElementById(id).textContent.trim()); gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+    gl.attachShader(prog,s);
+  }
+  gl.linkProgram(prog); gl.useProgram(prog);
+  const U=n=>gl.getUniformLocation(prog,n), uMvp=U("mvp"),uRot=U("rot"),uTime=U("time"),uStars=U("stars"),uGlow=U("glow");
+
+  // مكعب واحد: 6 أوجه
+  const cubeArr=[];
+  for(const ax of [0,1,2]) for(const sg of [-1,1]){
+    const n=[0,0,0]; n[ax]=sg;
+    const a=(ax+1)%3, b=(ax+2)%3;
+    const P=(u,v)=>{const p=[0,0,0]; p[ax]=sg>0?1:0; p[a]=u; p[b]=v; return p};
+    const q=sg>0?[P(0,0),P(1,0),P(1,1),P(0,1)]:[P(0,0),P(0,1),P(1,1),P(1,0)];
+    for(const i of [0,1,2,0,2,3]) cubeArr.push(...q[i],...n);
+  }
+  const cube=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,cube); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(cubeArr),gl.STATIC_DRAW);
+
+  function makeVao(data){
+    const vao=gl.createVertexArray(); gl.bindVertexArray(vao);
+    const at=(loc,size,stride,off,div)=>{gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,stride,off);gl.vertexAttribDivisor(loc,div)};
+    gl.bindBuffer(gl.ARRAY_BUFFER,cube); at(0,3,24,0,0); at(1,3,24,12,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+    at(2,3,32,0,1); at(3,3,32,12,1); at(4,2,32,24,1);
+    return [vao,data.length/8];
+  }
+  const heart=makeVao(heartData()), stars=makeVao(starData());
+  const name=makeVao(await nameData());
+
+  // مصفوفات (صفوف)
+  const mm=(a,b)=>a.map(r=>b[0].map((_,j)=>r.reduce((s,v,k)=>s+v*b[k][j],0)));
+  const col=m=>new Float32Array(m[0].flatMap((_,j)=>m.map(r=>r[j])));
+  const move=(x,y,z)=>[[1,0,0,x],[0,1,0,y],[0,0,1,z],[0,0,0,1]];
+  const scale=s=>[[s,0,0,0],[0,s,0,0],[0,0,s,0],[0,0,0,1]];
+  const persp=(fov,asp,n,f)=>{const t=1/Math.tan(fov*Math.PI/360);return[[t/asp,0,0,0],[0,t,0,0],[0,0,(f+n)/(n-f),2*f*n/(n-f)],[0,0,-1,0]]};
+  const I3=[[1,0,0],[0,1,0],[0,0,1]];
+  function draw(obj,mvp,rot,isStars,glow){
+    gl.uniformMatrix4fv(uMvp,false,col(mvp)); gl.uniformMatrix3fv(uRot,false,col(rot));
+    gl.uniform1i(uStars,isStars); gl.uniform1f(uGlow,glow);
+    gl.bindVertexArray(obj[0]); gl.drawArraysInstanced(gl.TRIANGLES,0,36,obj[1]);
+  }
+
+  // التحكم: سحب للتدوير، عجلة/قرص للتقريب، نقرتين لإيقاف الدوران
+  let yaw=0,pitch=0.12,dist=235,spin=true,last=0,pinch=0;
+  const pts=new Map(), zoom=d=>dist=Math.max(130,Math.min(380,d));
+  canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);pinch=0};
+  canvas.onpointerup=canvas.onpointercancel=e=>{pts.delete(e.pointerId);pinch=0};
+  canvas.onpointermove=e=>{
+    const p=pts.get(e.pointerId); if(!p) return;
+    const dx=e.clientX-p[0],dy=e.clientY-p[1]; pts.set(e.pointerId,[e.clientX,e.clientY]);
+    if(pts.size==1){yaw+=dx*0.008;pitch=Math.max(-0.6,Math.min(0.7,pitch+dy*0.006))}
+    else{const [a,b]=[...pts.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch&&d)zoom(dist*pinch/d);pinch=d}
+  };
+  canvas.addEventListener("wheel",e=>{e.preventDefault();zoom(dist+Math.sign(e.deltaY)*12)},{passive:false});
+  canvas.ondblclick=()=>spin=!spin;
+
+  function frame(ms){
+    const t=ms/1000, dt=Math.min(0.05,t-last); last=t;
+    if(spin&&!pts.size) yaw+=dt*0.7;
+    const k=Math.min(2,devicePixelRatio||1), w=Math.round(canvas.clientWidth*k), h=Math.round(canvas.clientHeight*k);
+    if(canvas.width!=w||canvas.height!=h){canvas.width=w;canvas.height=h}
+    gl.viewport(0,0,w,h); gl.enable(gl.DEPTH_TEST); gl.clearColor(.004,.004,.016,1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.uniform1f(uTime,t);
+    const asp=w/h, proj=persp(32,asp,1,900), camZ=-dist*Math.max(1,0.62/asp);
+
+    draw(stars,mm(proj,move(Math.sin(t*0.07)*4,0,-180)),I3,true,1);
+
+    // نبضة القلب
+    const beat=1+0.05*Math.pow(Math.max(0,Math.sin(t*3.2)),6)+0.025*Math.sin(t*1.6);
+    const cy=Math.cos(yaw),sy=Math.sin(yaw),cx=Math.cos(pitch),sx=Math.sin(pitch);
+    const rot=mm([[1,0,0],[0,cx,-sx],[0,sx,cx]],[[cy,0,sy],[0,1,0],[-sy,0,cy]]);
+    const model=mm(scale(beat),[[...rot[0],0],[...rot[1],0],[...rot[2],0],[0,0,0,1]]);
+    draw(heart,mm(mm(proj,move(0,16,camZ)),model),rot,false,1);
+
+    // الاسم ثابت أمام الكاميرا مع طفو خفيف
+    const bob=Math.sin(t*1.4)*1.2;
+    draw(name,mm(mm(proj,move(0,-46+bob,camZ)),mm(scale(0.82),[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]])),I3,false,1.15);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
